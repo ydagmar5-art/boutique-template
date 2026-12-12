@@ -47,7 +47,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: now,
       priority: 0.85,
     })),
-    { url: `${site}/blog`, lastModified: now, priority: 0.7 },
+    /* Pas de page blog dans le plan du site tant qu'aucun article n'existe. */
+    ...(ARTICLES.length ? [{ url: `${site}/blog`, lastModified: now, priority: 0.7 }] : []),
     ...ARTICLES.map((a) => ({
       url: `${site}/blog/${a.slug}`,
       lastModified: new Date(a.majLe),

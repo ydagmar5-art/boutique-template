@@ -38,7 +38,12 @@ import { brand } from "@/config/brand.config";
  * l'exploitant d'une société étrangère de retirer ce composant de sa vitrine,
  * ou de changer le `label` pour une mention exacte.
  */
-const EXPLOITANT_RENSEIGNE = !brand.legal.operator.includes("À RENSEIGNER");
+/* ⚠️ DÉSACTIVÉ PAR DÉFAUT (TapTop, 12/2026 : « Maison française » s'affichait
+   sur un jouet pour animaux importé, le client l'a découvert au paiement).
+   Ne s'affiche que si `brand.origineFrancaise === true`, à poser seulement à
+   la demande du client pour une marque réellement française. */
+const EXPLOITANT_RENSEIGNE =
+  brand.origineFrancaise === true && !brand.legal.operator.includes("À RENSEIGNER");
 
 function Drapeau({ className = "" }: { className?: string }) {
   return (

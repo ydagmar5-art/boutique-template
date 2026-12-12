@@ -31,6 +31,12 @@ export interface MesureClient {
   clientId?: string;
   /** Identifiant de session, tiré du cookie `_ga_<flux>`. */
   sessionId?: string;
+  /** Cookies Meta du navigateur (`_fbp`, `_fbc`), pour l'API Conversions. */
+  fbp?: string;
+  fbc?: string;
+  /** Posés par le SERVEUR au clic sur « Payer » (jamais lus du navigateur). */
+  ip?: string;
+  ua?: string;
   /**
    * La visiteuse n'a PAS accepté la mesure d'audience (refus, ou bandeau
    * laissé sans réponse). ⚠️ L'achat ne part alors PAS chez Google : l'envoi

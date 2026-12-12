@@ -23,6 +23,7 @@ import {
 } from "@/lib/emails";
 import { sendTelegramSale } from "@/lib/telegram";
 import { pousserSuiviAuPsp } from "@/lib/payments/tracking";
+import { envoyerAchatMeta } from "@/lib/analytics/meta-serveur";
 import { envoyerAchatGA4, type MesureClient } from "@/lib/analytics/ga-serveur";
 
 /**
@@ -194,6 +195,19 @@ export async function createOrder(input: NewOrderInput): Promise<{ id: string }>
         price: it.unitPrice / 100,
         quantity: it.qty,
       })),
+    }),
+    /* Même achat vers Meta (API Conversions), dédoublonné avec le pixel par
+       le numéro de commande. Voir `meta-serveur.ts`. */
+    envoyerAchatMeta({
+      orderId: id,
+      value: input.total / 100,
+      currency: brand.currency,
+      email: input.email,
+      phone: input.phone,
+      customer: input.customer,
+      address: input.address,
+      mesure: input.mesure,
+      items: input.items.map((it) => ({ id: it.slug, quantity: it.qty, price: it.unitPrice / 100 })),
     }),
   ]);
 

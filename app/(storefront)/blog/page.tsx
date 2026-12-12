@@ -7,10 +7,9 @@ import { absolu, filArianeJsonLd } from "@/lib/seo";
 import { brand } from "@/config/brand.config";
 
 export const metadata: Metadata = {
-  title: "Blog — choisir, porter et entretenir un sac",
-  description:
-    "Mes articles pour choisir un sac à main, reconnaître un cuir de " +
-    "qualité et entretenir une pièce pour qu'elle dure.",
+  /* À RÉÉCRIRE pour chaque boutique (le modèle d'origine parlait de sacs). */
+  title: `Blog — ${brand.name}`,
+  description: `Les conseils et articles de ${brand.name}.`,
   alternates: { canonical: "/blog" },
 };
 

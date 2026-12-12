@@ -102,6 +102,8 @@ export interface BrandConfig {
    * France. Une société britannique n'a ni l'un ni l'autre — afficher un
    * « SIREN : — » sur des mentions légales est pire que de ne rien afficher.
    */
+  /** Affiche « Maison française » + drapeau (FrenchMark). Faux par défaut. */
+  origineFrancaise?: boolean;
   legal: {
     operator: string;
     legalForm: string;

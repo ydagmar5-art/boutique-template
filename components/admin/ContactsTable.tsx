@@ -82,7 +82,7 @@ export default function ContactsTable({ contacts }: { contacts: Contact[] }) {
     );
     const a = document.createElement("a");
     a.href = url;
-    a.download = `maison-romy-contacts-${filtre}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `${brand.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-contacts-${filtre}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

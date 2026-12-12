@@ -88,13 +88,24 @@ export default function WhopCheckout({
   useEffect(() => {
     let abandonne = false;
     if (!items.length) return;
-    /* Montage différé : l'e-mail et l'adresse du brouillon sont la clé de
-       rapprochement du webhook et du rattrapage. */
-    const draft = formValide ? getDraft?.() ?? null : null;
-    if (!draft) {
-      setSession(null);
-      return;
-    }
+    /* Champs de carte affichés DÈS L'ARRIVÉE (demande du client, TapTop
+       12/2026 : moins de friction, achat d'impulsion). La session part avec le brouillon tel qu'il est, même
+       vide : au clic sur « Payer », `payerWhopElements` reçoit les
+       coordonnées FINALES et réécrit le brouillon serveur AVANT le débit,
+       et l'e-mail part dans les métadonnées du paiement (clé du webhook et
+       du rattrapage). Le bouton « Payer » exige toujours un formulaire
+       complet et les CGV. */
+    const draft =
+      getDraft?.() ??
+      ({
+        customer: "",
+        email: "",
+        address: "",
+        country: "FR",
+        /* Consentement inconnu à ce stade : rien ne part tant que le clic
+           sur « Payer » n'a pas transmis le vrai choix (voir plus bas). */
+        mesure: { refus: true },
+      } as unknown as CheckoutDraft);
     setSession(null);
     setPret(false);
     demarrerWhop({ ...draft, items, total: 0, promoCode })
@@ -113,10 +124,11 @@ export default function WhopCheckout({
     return () => {
       abandonne = true;
     };
-    /* `formValide` mais PAS le brouillon : une correction d'adresse ne refait
-       pas de session. L'adresse qui fait foi est celle de la commande. */
+    /* Ni `formValide` ni le brouillon : remplir le formulaire ne doit pas
+       recréer la session (les champs de carte déjà saisis seraient perdus).
+       L'adresse qui fait foi est celle envoyée au clic. */
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [empreintePanier, formValide, tentative]);
+  }, [empreintePanier, tentative]);
 
   /* ── 2. Monter les champs de carte, brancher « Payer » ── */
   useEffect(() => {
@@ -215,6 +227,9 @@ export default function WhopCheckout({
                 zip: draft.zip,
                 city: draft.city,
               },
+              /* Choix de consentement et cookies de mesure AU MOMENT DU CLIC :
+                 la session peut dater d'avant la réponse au bandeau. */
+              mesure: draft.mesure,
             });
             if (r.orderId) return { orderId: r.orderId };
             if (r.error) return echec(r.error);
@@ -300,9 +315,7 @@ export default function WhopCheckout({
   if (!session) {
     return (
       <p className="py-3 text-sm text-muted">
-        {formValide
-          ? "Préparation du paiement sécurisé…"
-          : "Renseignez vos coordonnées de livraison ci-dessus : le paiement par carte s'affichera ensuite."}
+        Chargement du paiement sécurisé…
       </p>
     );
   }
@@ -322,7 +335,7 @@ export default function WhopCheckout({
         <div
           role="status"
           aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-50 border-t border-line bg-bg/98 px-5 py-4 shadow-[0_-18px_40px_-24px_rgba(20,20,20,0.5)] backdrop-blur-sm sm:px-8"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-50 border-t border-line bg-bg px-5 py-4 shadow-[0_-18px_40px_-24px_rgba(20,20,20,0.5)] backdrop-blur-sm sm:px-8"
           style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto flex max-w-2xl items-center gap-4">

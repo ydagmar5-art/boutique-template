@@ -35,7 +35,12 @@ export function mesureClient(): MesureClient {
     const m = s?.match(/^s(\d+)/);
     if (m) sessionId = m[1];
 
-    return { clientId, sessionId };
+    const fbp = cookies.find((c) => c.startsWith("_fbp="))?.slice(5);
+    let fbc = cookies.find((c) => c.startsWith("_fbc="))?.slice(5);
+    // Arrivée par une pub Meta : le cookie _fbc n'existe pas toujours encore.
+    const fbclid = new URLSearchParams(window.location.search).get("fbclid");
+    if (!fbc && fbclid) fbc = `fb.1.${Date.now()}.${fbclid}`;
+    return { clientId, sessionId, fbp, fbc };
   } catch {
     return {};
   }

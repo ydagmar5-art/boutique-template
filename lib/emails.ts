@@ -205,17 +205,11 @@ function deliveryNote(): string {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:32px 0 0;border-top:1px solid ${C.line};">
     <tr><td style="padding:24px 0 0;">
       <div style="font-family:${SANS};font-size:10px;letter-spacing:2.6px;text-transform:uppercase;color:${C.muted};">
-        Le temps que nous prenons
+        Livraison
       </div>
       <p style="font-family:${SANS};font-size:14px;line-height:1.8;color:${C.muted};margin:14px 0 0;">
-        Avant de quitter nos ateliers, votre pièce est passée à la loupe :
-        la régularité des points, la tenue du fermoir, l'absence de marque
-        sur le cuir. Ce qui ne passe pas cet examen ne part pas.
-      </p>
-      <p style="font-family:${SANS};font-size:14px;line-height:1.8;color:${C.muted};margin:14px 0 0;">
-        Nous regroupons ensuite nos envois plutôt que de multiplier les
-        trajets. Un colis qui voyage accompagné pèse moins lourd sur la
-        planète qu'un colis qui voyage seul.
+        Votre commande part en livraison suivie. Le numéro de suivi vous est
+        envoyé par e-mail dès l'expédition.
       </p>
       <p style="font-family:${SANS};font-size:14px;line-height:1.8;color:${C.ink};margin:14px 0 0;">
         Comptez 3 à 5 jours ouvrés pour la recevoir.
@@ -325,7 +319,7 @@ export async function sendOrderConfirmation(order: Order) {
       // d'expédition, où il est expliqué. Charger la confirmation d'un délai
       // long refroidit une cliente qui vient de payer.
       intro:
-        "Votre paiement a été accepté. Chaque pièce est examinée une dernière fois avant d'être emballée, puis confiée au transporteur sous quarante-huit heures. Vous recevrez son numéro de suivi dès son départ.",
+        "Votre paiement a été accepté. Votre commande est en préparation : vous recevrez son numéro de suivi dès son départ.",
       body: orderCard(order),
       cta: SITE ? { label: "Suivre ma commande", url: `${SITE}/order/${order.id}` } : undefined,
     }),
@@ -385,12 +379,12 @@ export async function sendOrderShipped(order: Order) {
     html: shell({
       preheader: order.tracking?.number
         ? `Numéro de suivi : ${order.tracking.number}`
-        : "Votre commande a quitté nos ateliers.",
+        : "Votre commande a été expédiée.",
       badge: "Expédiée",
       heading: "Votre commande est partie.",
       intro: order.tracking?.number
-        ? "Elle a quitté l'atelier. Voici le numéro qui vous permettra de la suivre jusqu'à votre porte."
-        : "Elle a quitté nos ateliers et arrive bientôt chez vous.",
+        ? "Elle vient d'être expédiée. Voici le numéro qui vous permettra de la suivre jusqu'à votre porte."
+        : "Elle vient d'être expédiée et arrive bientôt chez vous.",
       body: trackingCard(order) + deliveryNote() + orderCard(order),
       // Le suivi transporteur prime sur le lien commande quand il existe.
       cta: track
@@ -448,7 +442,7 @@ export async function sendNewsletterWelcome(email: string, code: string, percent
       badge: "Bienvenue",
       heading: "Merci de nous suivre.",
       intro:
-        "Vous serez prévenue en premier des nouvelles pièces et des rééditions. En attendant, voici de quoi commencer votre collection.",
+        "Vous serez prévenu en premier de nos nouveautés et de nos offres. En attendant, voici votre code de bienvenue.",
       body: `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:32px 0 0;border:1px solid ${C.ink};">
         <tr><td style="padding:30px 22px;" align="center">

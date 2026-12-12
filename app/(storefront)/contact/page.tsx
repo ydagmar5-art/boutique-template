@@ -6,7 +6,7 @@ import Legal from "@/components/site/Legal";
 export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
   title: "Contact",
-  description: `Écrire à ${brand.name} Paris. Réponse sous 48 heures ouvrées.`,
+  description: `Écrire à ${brand.name}. Réponse sous 48 heures ouvrées.`,
 };
 
 /**
@@ -26,7 +26,7 @@ export default function Contact() {
   return (
     <Legal title="Contact">
       <p>
-        Une question sur une pièce, une commande en cours, un retour ? Écrivez,
+        Une question sur un produit, une commande en cours, un retour ? Écrivez,
         c&apos;est une personne qui vous répond.
       </p>
 

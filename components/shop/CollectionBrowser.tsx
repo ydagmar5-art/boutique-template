@@ -53,7 +53,7 @@ export default function CollectionBrowser({ products }: { products: Product[] })
       </div>
 
       {visible.length === 0 && (
-        <p className="mt-12 text-center text-muted">Aucun sac dans cette ligne.</p>
+        <p className="mt-12 text-center text-muted">Aucun produit dans cette catégorie.</p>
       )}
     </>
   );

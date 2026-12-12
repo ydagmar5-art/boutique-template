@@ -9,7 +9,7 @@ import { collectionJsonLd, filArianeJsonLd } from "@/lib/seo";
 export const metadata: Metadata = {
   alternates: { canonical: "/products" },
   title: "La collection",
-  description: `Tous les sacs ${brand.name} : cabas, seaux, portés épaule, portés main et petits formats.`,
+  description: `Tous les produits ${brand.name}.`, // À RÉÉCRIRE avec les termes cherchés
 };
 
 export const dynamic = "force-dynamic";
@@ -34,12 +34,11 @@ export default async function ProductsPage() {
       <header className="max-w-2xl">
         <FrenchMark label="La collection · Maison française" />
         <h1 className="mt-4 font-heading text-4xl font-light leading-tight md:text-5xl">
-          Chaque pièce a mérité sa place.
+          Tous nos produits.
         </h1>
         <p className="mt-5 leading-[1.8] text-muted">
-          Nous sortons peu de modèles, et chacun dans la seule teinte qui
-          rendait justice à sa ligne. Un cuir choisi pour ce qu&apos;il
-          deviendra dans cinq ans, pas pour son éclat le premier jour.
+          {/* À RÉÉCRIRE pour chaque boutique : une phrase vraie sur le produit. */}
+          {brand.description}
         </p>
       </header>
 

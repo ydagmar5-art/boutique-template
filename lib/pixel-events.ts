@@ -74,12 +74,19 @@ export function pixelTrack(event: PixelEvent, data: EventData = {}, essai = 0) {
   try {
     // Meta nomme « ViewContent » la consultation d'une fiche produit.
     const fbEvent = event === "ViewItem" ? "ViewContent" : event;
-    w.fbq?.("track", fbEvent, {
-      ...money,
-      ...(ids.length
-        ? { content_ids: ids, content_type: "product", num_items: quantity }
-        : {}),
-    });
+    w.fbq?.(
+      "track",
+      fbEvent,
+      {
+        ...money,
+        ...(ids.length
+          ? { content_ids: ids, content_type: "product", num_items: quantity }
+          : {}),
+      },
+      /* ⚠️ Même `eventID` que l'achat envoyé par le serveur (API Conversions,
+         `meta-serveur.ts`) : Meta dédoublonne sur ce couple nom + identifiant. */
+      event === "Purchase" && data.orderId ? { eventID: data.orderId } : undefined,
+    );
   } catch {}
   try {
     const ttEvent =

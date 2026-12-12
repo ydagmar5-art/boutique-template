@@ -316,11 +316,9 @@ export function descriptionProduit(p: Product): string {
 
 /** Type de sac cherché, par ligne. Sert à composer le titre. */
 const TYPE_PAR_LIGNE: Record<string, string> = {
-  Cabas: "Cabas",
-  Seau: "Sac seau",
-  "Épaule": "Sac porté épaule",
-  "Porté main": "Sac à main",
-  "Petits formats": "Petit sac",
+  /* À REMPLIR par boutique : catégorie → terme cherché sur Google.
+     Exemple (maroquinerie) : « Seau: "Sac seau" ». Vide = repli sur
+     l'accroche du produit. */
 };
 
 /**

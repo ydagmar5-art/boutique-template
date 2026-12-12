@@ -32,8 +32,8 @@ export default function CGV() {
 
       <h2>Article 1 — Produits</h2>
       <p>
-        Les produits proposés sont des sacs à main et articles de maroquinerie
-        en cuir, décrits et présentés avec la plus grande exactitude possible.
+        Les produits proposés sont À RENSEIGNER (nature exacte des produits
+        vendus), décrits et présentés avec la plus grande exactitude possible.
         Les photographies ont une valeur illustrative et ne sont pas
         contractuelles ; les teintes peuvent varier légèrement selon
         l&apos;écran. Les caractéristiques essentielles de chaque modèle

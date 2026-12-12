@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import AdresseAuto from "./AdresseAuto";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { brand } from "@/config/brand.config";
@@ -16,7 +17,6 @@ import { embeddedPsp, type ConfirmFn } from "@/components/shop/payment/registry"
 import type { OrderItem } from "@/lib/db/seed";
 import PaymentBadges from "@/components/site/PaymentBadges";
 import Reassurances from "@/components/site/Reassurances";
-import FrenchMark from "@/components/site/FrenchMark";
 import TimelineLivraison from "./TimelineLivraison";
 
 /** Récapitulatif chiffré par le serveur (seul juge du montant). */
@@ -241,6 +241,9 @@ export default function CheckoutClient({
       zip,
       city,
       country: "FR",
+      /* Choix de cookies AU CLIC : refus ou bandeau sans réponse = rien ne
+         part chez Google ni chez Meta (ga-serveur.ts, meta-serveur.ts). */
+      mesure: lireConsentement() === "accepte" ? mesureClient() : { refus: true },
     };
 
     /*
@@ -349,7 +352,7 @@ export default function CheckoutClient({
           href="/products"
           className="mt-6 inline-block rounded-full bg-ink px-8 py-3.5 text-sm font-medium text-bg hover:bg-primary-dark"
         >
-          Voir la collection
+          Retour à la boutique
         </Link>
       </div>
     );
@@ -414,9 +417,9 @@ export default function CheckoutClient({
                 hint="Pour la livraison"
                 full
               />
-              <Field label="Adresse" name="address" full />
-              <Field label="Code postal" name="zip" />
-              <Field label="Ville" name="city" />
+              <AdresseAuto />
+              <Field label="Code postal" name="zip" autoComplete="postal-code" />
+              <Field label="Ville" name="city" autoComplete="address-level2" />
             </div>
           </section>
 
@@ -695,9 +698,6 @@ export default function CheckoutClient({
           */}
           <div className="mt-6">
             <Reassurances variant="compact" />
-          </div>
-          <div className="mt-5 flex justify-center">
-            <FrenchMark />
           </div>
         </aside>
       </div>

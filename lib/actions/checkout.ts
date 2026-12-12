@@ -1693,6 +1693,8 @@ export async function payerWhopElements(input: {
       "customer" | "email" | "address" | "phone" | "firstName" | "lastName" | "street" | "zip" | "city"
     >
   >;
+  /** Consentement + cookies de mesure lus au clic (GA4, API Conversions Meta). */
+  mesure?: MesureClient;
 }): Promise<{ orderId?: string; paymentId?: string; clientSecret?: string; error?: string }> {
   const sessionId = String(input.sessionId || "").trim();
   const jeton = String(input.confirmationToken || "").trim();
@@ -1718,8 +1720,23 @@ export async function payerWhopElements(input: {
     const val = propre(v);
     if (val) (maj as Record<string, string>)[k] = val;
   }
-  const draft: CheckoutDraft = { ...brouillon.draft, ...maj };
-  if (Object.keys(maj).length) {
+  /* Mesure : seuls des champs attendus, IP et navigateur lus côté serveur
+     (jamais fournis par le navigateur). Sans réponse au bandeau : refus. */
+  const h0 = await headers();
+  const m = input.mesure ?? { refus: true };
+  const txt = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : undefined);
+  const mesure: MesureClient = m.refus
+    ? { refus: true }
+    : {
+        clientId: txt(m.clientId, 80),
+        sessionId: txt(m.sessionId, 40),
+        fbp: txt(m.fbp, 120),
+        fbc: txt(m.fbc, 300),
+        ip: (h0.get("x-forwarded-for") ?? h0.get("x-real-ip") ?? "").split(",")[0].trim() || undefined,
+        ua: h0.get("user-agent")?.slice(0, 400) || undefined,
+      };
+  const draft: CheckoutDraft = { ...brouillon.draft, ...maj, mesure };
+  {
     /* Avant le débit : le webhook et le rattrapage relisent ce brouillon. */
     await write(`pending_whop_${sessionId}`, { ...brouillon, draft });
   }

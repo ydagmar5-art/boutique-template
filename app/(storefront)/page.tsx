@@ -366,8 +366,8 @@ export default async function HomePage() {
             Dix pour cent sur votre première pièce.
           </h2>
           <p className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-muted">
-            Inscrivez-vous pour être prévenue en premier des nouvelles pièces
-            et des rééditions. Votre code de bienvenue arrive dans la foulée,
+            Inscrivez-vous pour être prévenu en premier de nos nouveautés et
+            de nos offres. Votre code de bienvenue arrive dans la foulée,
             cumulable avec les offres en cours.
           </p>
           <div className="mt-9">
