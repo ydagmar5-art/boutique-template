@@ -48,6 +48,8 @@ import {
   stripeShipping,
 } from "@/lib/payments/identity";
 import { createOrderOnce } from "@/lib/payments/finalize";
+import { clesSquare, SQUARE_VERSION } from "@/lib/payments/square-cles";
+import { getSession } from "@/lib/auth/session";
 import { verifierRecuWhop, creerSessionWhop, chargerWhop, lirePaiementWhop, societeWhop } from "@/lib/payments/whop";
 import { sendTelegramAlert } from "@/lib/telegram";
 import { serverTotal, validateCart } from "@/lib/payments/cart";
@@ -180,15 +182,10 @@ export async function startCheckout(
 
   // ── Square : Payment Link (page hébergée + redirection) ──
   if (active.id === "square") {
-    const accessToken = active.config.credentials.accessToken;
-    const locationId = active.config.credentials.locationId;
+    const { accessToken, locationId, api: apiBase } = clesSquare(active.config.mode, active.config.credentials);
     if (!accessToken || !locationId)
       return { error: "Clés Square manquantes (access token / location ID)." };
     try {
-      const apiBase =
-        active.config.mode === "live"
-          ? "https://connect.squareup.com"
-          : "https://connect.squareupsandbox.com";
       const base = await origin();
       const res = await fetch(`${apiBase}/v2/online-checkout/payment-links`, {
         method: "POST",
@@ -1061,9 +1058,40 @@ export async function awaitGenomeOrder(
   return { pending: true };
 }
 
+/** Mesure lue au clic, nettoyée ; IP et navigateur lus côté SERVEUR. */
+async function mesureServeur(m?: MesureClient): Promise<MesureClient> {
+  if (!m || m.refus) return { refus: true };
+  const h = await headers();
+  const txt = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : undefined);
+  return {
+    clientId: txt(m.clientId, 80),
+    sessionId: txt(m.sessionId, 40),
+    fbp: txt(m.fbp, 120),
+    fbc: txt(m.fbc, 300),
+    ip: (h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "").split(",")[0].trim() || undefined,
+    ua: h.get("user-agent")?.slice(0, 400) || undefined,
+  };
+}
+
+
 /**
- * Encaisse un paiement Square EMBARQUÉ (Web Payments SDK) : la carte est
- * tokenisée côté client (iframe Square), on ne reçoit qu'un token à débiter.
+ * ╔══════════════════════════════════════════════════════════════════╗
+ * ║  SQUARE EMBARQUÉ — carte, Google Pay, Apple Pay                  ║
+ * ╚══════════════════════════════════════════════════════════════════╝
+ *
+ * Le navigateur n'envoie qu'un jeton de carte : montant et articles sont
+ * recalculés ici depuis le catalogue (`secureDraft`).
+ *
+ * Filets, comme pour Whop :
+ *  1. Brouillon mis à l'abri AVANT le débit (`pending_square_<ref>`) : si
+ *     la page se coupe, le webhook (`/api/webhooks/square`) retrouve la
+ *     commande à créer grâce à `reference_id`.
+ *  2. Clé d'idempotence tirée du jeton : une requête rejouée ne débite pas
+ *     deux fois.
+ *  3. Création de commande sous verrou `square_<paiement>` : la page et le
+ *     webhook ne créent jamais deux commandes pour un paiement.
+ *  4. Adresse de livraison et e-mail transmis à Square : c'est le dossier
+ *     qui défend un litige « colis non reçu ».
  */
 export async function paySquare(request: {
   token: string;
@@ -1072,70 +1100,137 @@ export async function paySquare(request: {
   draft: CheckoutDraft;
 }): Promise<{ orderId?: string; error?: string }> {
   const cfg = await getGatewayConfig("square");
-  if (!cfg?.enabled) return { error: "Square n'est pas activé." };
+  /* Square désactivé : seul l'admin connecté peut payer, en aperçu
+     (/checkout?apercu=square) — pour essayer sans toucher aux ventes. */
+  const apercu = !cfg?.enabled && (await getSession())?.role === "admin";
+  if (!cfg || (!cfg.enabled && !apercu)) return { error: "Le paiement est momentanément indisponible." };
+  const cles = clesSquare(cfg.mode, cfg.credentials);
+  const token = String(request.token || "").trim();
+  if (!token) return { error: "Veuillez saisir une carte valide." };
 
   // Le débit se fait sur le total du catalogue, pas sur celui du navigateur.
   const checked = await secureDraft(request.draft);
   if (checked.error || !checked.draft) return { error: checked.error };
-  const input = { ...request, draft: checked.draft };
-  const accessToken = cfg.credentials.accessToken;
-  const locationId = cfg.credentials.locationId;
-  if (!accessToken || !locationId)
-    return { error: "Clés Square manquantes (access token / location ID)." };
+  // Essai sandbox : ni Meta ni Google Analytics, la vente n'est pas réelle.
+  const draft: CheckoutDraft = {
+    ...checked.draft,
+    mesure: cles.live ? await mesureServeur(request.draft?.mesure) : { refus: true },
+  };
+  const { accessToken, locationId } = cles;
+  if (!accessToken || !locationId) return { error: "Le paiement est momentanément indisponible." };
 
-  const apiBase =
-    cfg.mode === "live"
-      ? "https://connect.squareup.com"
-      : "https://connect.squareupsandbox.com";
+  /* Référence stable pour CE jeton : idempotence + clé du brouillon. */
+  const { createHash } = await import("node:crypto");
+  const ref = createHash("sha256").update(token).digest("hex").slice(0, 40);
+  await write(`pending_square_${ref}`, { at: new Date().toISOString(), draft });
+
+  let data: {
+    payment?: { id?: string; status?: string; amount_money?: { amount?: number } };
+    errors?: { code?: string; detail?: string }[];
+  };
   try {
-    const res = await fetch(`${apiBase}/v2/payments`, {
+    const res = await fetch(`${cles.api}/v2/payments`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
-        "Square-Version": "2024-12-18",
+        "Square-Version": SQUARE_VERSION,
       },
       body: JSON.stringify({
-        idempotency_key: crypto.randomUUID(),
-        source_id: input.token,
-        verification_token: input.verificationToken,
+        idempotency_key: ref,
+        source_id: token,
+        verification_token: request.verificationToken || undefined,
         location_id: locationId,
-        amount_money: {
-          amount: input.draft.total,
-          currency: brand.currency,
+        amount_money: { amount: draft.total, currency: brand.currency },
+        autocomplete: true,
+        reference_id: ref,
+        buyer_email_address: draft.email || undefined,
+        shipping_address: {
+          address_line_1: draft.street || draft.address,
+          locality: draft.city,
+          postal_code: draft.zip,
+          country: draft.country || "FR",
+          first_name: draft.firstName,
+          last_name: draft.lastName,
         },
-        buyer_email_address: input.draft.email || undefined,
-        note: `Commande ${brand.name}`,
+        note: `Commande ${brand.name} — ${draft.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}`.slice(0, 500),
       }),
+      signal: AbortSignal.timeout(30_000),
+      cache: "no-store",
     });
-    const data = await res.json();
+    data = await res.json();
     const status = data.payment?.status;
-    if (!res.ok || (status !== "COMPLETED" && status !== "APPROVED")) {
-      await sendPaymentRefused(input.draft.email, input.draft.customer);
-      return {
-        error: `Paiement refusé : ${data?.errors?.[0]?.detail ?? "vérifiez votre carte."}`,
-      };
+    if (!res.ok || status !== "COMPLETED") {
+      console.warn("[square] refus :", res.status, data?.errors?.[0]?.code, data?.errors?.[0]?.detail);
+      return { error: messageSquare(data?.errors?.[0]?.code) };
     }
-    const { id } = await createOrder({
-      customer: input.draft.customer,
-      email: input.draft.email,
-      address: input.draft.address,
-      items: input.draft.items,
-      total: input.draft.total,
-      subtotal: input.draft.subtotal,
-      discounts: input.draft.discounts,
-      psp: "Square",
-      phone: input.draft.phone,
-      pspRef: String(data.payment?.id ?? ""),
-      source: input.draft.source,
-      mesure: input.draft?.mesure,
-    });
-    return { orderId: id };
-  } catch (e) {
+  } catch {
     return {
       error:
-        e instanceof Error ? `Square : ${e.message}` : "Erreur de paiement Square.",
+        "Nous n'avons pas eu de réponse du service de paiement. Ne payez pas une seconde fois : si vous êtes débité, votre confirmation vous parviendra par e-mail.",
     };
+  }
+
+  const pid = String(data.payment?.id ?? "");
+  const paye = data.payment?.amount_money?.amount;
+  if (typeof paye === "number" && Math.abs(paye - draft.total) > 1) {
+    console.error("[square] montant incohérent", pid, paye, draft.total);
+  }
+  const { orderId } = await createOrderOnce(`square_${pid}`, `square_done_${pid}`, async () => {
+    const { id } = await createOrder({
+      customer: draft.customer,
+      email: draft.email,
+      address: draft.address,
+      items: draft.items,
+      total: draft.total,
+      subtotal: draft.subtotal,
+      discounts: draft.discounts,
+      psp: cles.live ? "Square" : "Square (sandbox)",
+      phone: draft.phone,
+      pspRef: pid,
+      source: draft.source,
+      mesure: draft.mesure,
+    });
+    return id;
+  });
+  if (orderId) {
+    await write(`square_done_${pid}`, { done: true, orderId });
+    await write(`pending_square_${ref}`, { at: new Date().toISOString(), draft, done: true, orderId, paymentId: pid });
+    return { orderId };
+  }
+  return { error: "Paiement accepté : votre confirmation arrive par e-mail dans quelques instants." };
+}
+
+/** Codes d'erreur Square → message clair, sans accuser la carte à tort. */
+function messageSquare(code?: string): string {
+  switch (code) {
+    case "CARD_DECLINED":
+    case "GENERIC_DECLINE":
+    case "CARD_DECLINED_CALL_ISSUER":
+    case "TRANSACTION_LIMIT":
+      return "Paiement refusé par votre banque. Essayez une autre carte ou contactez votre banque.";
+    case "INSUFFICIENT_FUNDS":
+      return "Paiement refusé : provision insuffisante.";
+    case "CVV_FAILURE":
+    case "INVALID_CVV":
+      return "Le code de sécurité (CVV) est incorrect.";
+    case "INVALID_EXPIRATION":
+    case "EXPIRATION_FAILURE":
+    case "CARD_EXPIRED":
+      return "La date d'expiration de la carte est incorrecte ou dépassée.";
+    case "ADDRESS_VERIFICATION_FAILURE":
+    case "INVALID_POSTAL_CODE":
+      return "L'adresse ne correspond pas à celle de la carte.";
+    case "CARD_DECLINED_VERIFICATION_REQUIRED":
+      return "Votre banque demande une authentification : réessayez et validez la demande de votre banque.";
+    case "IDEMPOTENCY_KEY_REUSED":
+    case "CARD_TOKEN_USED":
+      return "Ce paiement a déjà été envoyé. Ne payez pas une seconde fois : votre confirmation arrive par e-mail.";
+    case "CARD_NOT_SUPPORTED":
+    case "PAYMENT_METHOD_NOT_SUPPORTED":
+      return "Cette carte n'est pas acceptée. Essayez une autre carte.";
+    default:
+      return "Le paiement n'a pas abouti. Vérifiez votre carte ou réessayez dans un instant.";
   }
 }
 

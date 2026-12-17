@@ -44,15 +44,15 @@ export const PAYMENT_PROVIDERS: Record<string, PaymentProvider> = {
     name: "Square",
     integration: "hosted-elements",
     pciScope: "SAQ-A",
-    description: "Square Web Payments SDK. Carte tokenisée en nonce sécurisé.",
+    description: "Carte bancaire, Apple Pay et Google Pay sur la page de paiement (Square Web Payments SDK, 3-D Secure). À l'enregistrement, les clés sont vérifiées et le webhook de rattrapage + Apple Pay sont branchés automatiquement. Pour essayer sans toucher aux ventes : mode Sandbox, puis /checkout?apercu=square en étant connecté à l'admin.",
     docsUrl: "https://developer.squareup.com/docs/checkout-api",
     webhookSigned: true,
     functional: true,
     fields: {
       test: [
-        { key: "applicationId", label: "Application ID (sandbox)" },
-        { key: "locationId", label: "Location ID" },
-        { key: "accessToken", label: "Access token (sandbox)", secret: true },
+        { key: "sandboxApplicationId", label: "Application ID (sandbox)" },
+        { key: "sandboxLocationId", label: "Location ID (sandbox)" },
+        { key: "sandboxAccessToken", label: "Access token (sandbox)", secret: true },
       ],
       live: [
         { key: "applicationId", label: "Application ID (production)" },

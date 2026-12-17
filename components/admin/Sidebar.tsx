@@ -13,6 +13,7 @@ const nav = [
   { label: "Catégories", href: "/admin/categories", icon: "▤" },
   { label: "Clients", href: "/admin/customers", icon: "▧" },
   { label: "Refacturation", href: "/admin/refacturation", icon: "↻" },
+  { label: "E-mails envoyés", href: "/admin/emails", icon: "✉" },
   { label: "Contacts & export", href: "/admin/contacts", icon: "◫" },
   { label: "Offres & codes promo", href: "/admin/promotions", icon: "◇" },
   { label: "Passerelles de paiement", href: "/admin/payments", icon: "▨" },

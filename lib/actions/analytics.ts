@@ -88,6 +88,12 @@ export async function trackVisit(
 ): Promise<{ count: number; ip?: string; city?: string }> {
   if (path.startsWith("/admin") || !hasDb()) return { count: 0 };
   if (await ignorer()) return { count: 0 };
+  /* E-mails restés en échec (coupure SMTP) : renvoyés au passage d'un
+     visiteur, au plus toutes les 2 min. Sans attendre : la visite n'est
+     pas ralentie. Voir `relancerEmailsEnAttente` dans lib/emails.ts. */
+  void import("@/lib/emails")
+    .then((m) => m.relancerEmailsEnAttente())
+    .catch((e) => console.error("[email] relance :", e));
 
   let host: string | undefined;
   if (referrer) {

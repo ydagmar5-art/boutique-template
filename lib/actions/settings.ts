@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { read, write } from "@/lib/db/store";
 import { PAYMENT_PROVIDERS } from "@/lib/payments/providers";
+import { getSession } from "@/lib/auth/session";
+import { clesSquare } from "@/lib/payments/square-cles";
 
 export interface GatewaySaved {
   enabled: boolean;
@@ -44,6 +46,9 @@ export async function saveGateway(
   id: string,
   data: { enabled: boolean; mode: "test" | "live"; credentials: Record<string, string> },
 ): Promise<{ ok: boolean; error?: string }> {
+  // Action serveur = point d'entrée public : réservée à l'admin connecté.
+  const session = await getSession();
+  if (session?.role !== "admin") return { ok: false, error: "Session expirée, reconnecte-toi." };
   const store = await read<GatewayStore>(KEY, {});
   const prev = store[id]?.credentials || {};
   // Conserve les secrets déjà enregistrés si le champ est laissé vide.
@@ -64,6 +69,33 @@ export async function saveGateway(
         ok: false,
         error: `Renseignez d'abord : ${missing.join(", ")}.`,
       };
+    }
+  }
+
+  // Square : clés vérifiées et webhook de rattrapage branché automatiquement.
+  const sq = id === "square" ? clesSquare(data.mode, merged) : null;
+  if (sq && sq.accessToken && sq.locationId) {
+    const avant = clesSquare(data.mode, prev);
+    const changees = (["accessToken", "locationId", "applicationId"] as const).some((k) => sq[k] !== avant[k]);
+    if (changees) {
+      delete merged[sq.webhookUrlField];
+      delete merged[sq.webhookKeyField];
+    }
+    try {
+      const { preparerSquare } = await import("@/lib/payments/square-setup");
+      const r = await preparerSquare(data.mode, merged);
+      if (r.error) return { ok: false, error: r.error };
+      Object.assign(merged, r.extra ?? {});
+      if (r.avertissement) {
+        // Compte pas encore validé : on garde les clés, on n'active pas.
+        store[id] = { enabled: false, mode: data.mode, credentials: merged };
+        await write(KEY, store);
+        revalidatePath("/admin/payments");
+        return { ok: false, error: r.avertissement };
+      }
+    } catch (e) {
+      console.error("[square] préparation :", e);
+      return { ok: false, error: "Square ne répond pas. Réessaie dans un instant." };
     }
   }
 

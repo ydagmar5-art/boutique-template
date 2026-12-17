@@ -138,3 +138,17 @@
   background-size: 1em 1em;
   background-repeat: repeat-x;
 }
+
+
+/* ── Square : champ carte et portefeuilles ─────────────────────────────
+   Square réserve une ligne vide (≈ 32 px) sous le champ pour ses messages
+   d'erreur, même quand il n'y en a pas : on ne l'affiche qu'en cas d'erreur.
+   Le bouton Google Pay arrive avec des coins à 4 px : on le cale sur les
+   boutons arrondis de la boutique. */
+.sq-champ .sq-card-wrapper { min-width: 0 !important; }
+.sq-champ .sq-card-iframe-container { margin: 0 !important; }
+.sq-champ .sq-card-message { margin: 6px 0 0 !important; min-height: 0 !important; font-size: 12px; }
+.sq-champ .sq-card-message:not(.sq-card-message-error) { display: none !important; }
+.sq-portefeuille button,
+.sq-portefeuille .gpay-card-info-container-fill,
+.sq-portefeuille .gpay-card-info-container { border-radius: 9999px !important; height: 48px !important; }

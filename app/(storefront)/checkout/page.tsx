@@ -1,4 +1,5 @@
 import { brand } from "@/config/brand.config";
+import { getSession } from "@/lib/auth/session";
 import { PAYMENT_PROVIDERS } from "@/lib/payments/providers";
 import { publicConfigFor } from "@/lib/payments/public-config";
 import { getGateways } from "@/lib/actions/settings";
@@ -30,14 +31,19 @@ export const viewport = {
 export default async function CheckoutPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; apercu?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, apercu } = await searchParams;
   /* Rattrapage des ventes Whop encaissées sans commande : réveillé par le
      trafic, au plus une fois toutes les 5 minutes (cf. reconciliation.ts). */
   await reconcilierWhopSiNecessaire();
   const saved = await getGateways();
-  const activeId = brand.payments.find((id) => saved[id]?.enabled);
+  /* Aperçu admin : /checkout?apercu=square affiche Square (même désactivé,
+     dans son mode, sandbox compris) à l'admin connecté SEULEMENT. Les
+     clientes continuent de payer avec la passerelle active. */
+  const apercuAdmin =
+    apercu === "square" && saved.square && (await getSession())?.role === "admin";
+  const activeId = apercuAdmin ? "square" : brand.payments.find((id) => saved[id]?.enabled);
 
   let active: ActivePayment | null = null;
   if (activeId) {
@@ -61,5 +67,14 @@ export default async function CheckoutPage({
   }
 
   // Un paiement PSP qui échoue renvoie le client ici avec ?error=…
-  return <CheckoutClient payment={active} initialError={error ?? ""} />;
+  return (
+    <>
+      {apercuAdmin && (
+        <p className="bg-black px-4 py-2 text-center text-sm text-white">
+          Aperçu admin : paiement Square en mode {saved.square?.mode === "live" ? "PRODUCTION (débit réel)" : "sandbox (aucun débit)"} — visible par toi seul.
+        </p>
+      )}
+      <CheckoutClient payment={active} initialError={error ?? ""} />
+    </>
+  );
 }

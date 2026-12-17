@@ -52,47 +52,184 @@ const REPLY_TO = brand.contact.email;
 const MERCHANT = process.env.MERCHANT_EMAIL || brand.contact.email;
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "";
 
-let transport: Transporter | null = null;
+/*
+  ╔══════════════════════════════════════════════════════════════════╗
+  ║  ENVOI FIABLE — un e-mail de commande ne doit JAMAIS se perdre    ║
+  ╚══════════════════════════════════════════════════════════════════╝
 
-function transporteur(): Transporter | null {
-  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD) return null;
-  if (!transport) {
-    transport = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: SMTP_PORT,
-      /* 465 = TLS implicite (le port recommandé par Hostinger), 587 = STARTTLS. */
-      secure: SMTP_PORT === 465,
-      auth: { user: SMTP_USER, pass: SMTP_PASSWORD },
-      /* Une connexion réutilisée : ouvrir une session SMTP par e-mail est
-         lent, et les serveurs mutualisés limitent les connexions simultanées. */
-      pool: true,
-      maxConnections: 2,
-    });
-  }
-  return transport;
+  Incident réel (décembre 2026, première boutique en production) : la confirmation de la cliente est partie
+  en « Connection timeout » après deux minutes d'attente, sans nouvel essai.
+  Une cliente débitée sans confirmation, c'est une contestation bancaire.
+
+  1. Une connexion NEUVE par e-mail (plus de `pool`) : l'hébergement met
+     l'application en veille après 5 min sans visite, et une connexion SMTP
+     gardée ouverte est alors morte au réveil.
+  2. Délais courts (10 s) et TROIS tentatives : 465 (TLS), puis 587
+     (STARTTLS), puis 465 de nouveau.
+  3. Toujours en échec : l'e-mail est mis de côté (`emails_en_attente`) et
+     renvoyé automatiquement à chaque visite (au plus toutes les 2 min),
+     pendant 48 h. Le gérant le voit dans /admin/emails et peut le renvoyer.
+  4. Chaque envoi est inscrit au journal (`emails_journal`) : l'équivalent
+     de l'historique de Resend.
+*/
+const CLE_JOURNAL = "emails_journal";
+const CLE_ATTENTE = "emails_en_attente";
+
+export interface EmailJournal {
+  id: string;
+  at: string;
+  to: string;
+  subject: string;
+  statut: "envoyé" | "en attente" | "échec";
+  tentatives: number;
+  erreur?: string;
+}
+interface EmailEnAttente {
+  id: string;
+  premier: string;
+  dernier: string;
+  essais: number;
+  to: string;
+  subject: string;
+  html: string;
 }
 
-/** Envoi bas niveau par SMTP. Ne lève jamais. */
+function creerTransport(port: number): Transporter | null {
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD) return null;
+  return nodemailer.createTransport({
+    host: SMTP_HOST,
+    port,
+    /* 465 = TLS implicite (le port recommandé par Hostinger), 587 = STARTTLS. */
+    secure: port === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASSWORD },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 30_000,
+  });
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Trois essais, deux ports. Renvoie l'erreur du dernier essai. */
+async function envoyerAvecReprises(m: { to: string; subject: string; html: string }) {
+  const ports = [SMTP_PORT, SMTP_PORT === 465 ? 587 : 465, SMTP_PORT];
+  let derniere = "";
+  for (let i = 0; i < ports.length; i++) {
+    const t = creerTransport(ports[i]);
+    if (!t) return { ok: false, skipped: true, tentatives: 0, erreur: "SMTP non configuré" };
+    try {
+      await t.sendMail({ from: FROM, to: m.to, replyTo: REPLY_TO, subject: m.subject, html: m.html });
+      t.close();
+      return { ok: true, tentatives: i + 1 };
+    } catch (e) {
+      t.close();
+      derniere = e instanceof Error ? e.message : String(e);
+      console.error(`[email] essai ${i + 1}/${ports.length} (port ${ports[i]}) :`, derniere, "—", m.subject);
+      /* Refus DÉFINITIF du destinataire (5xx : adresse inexistante, domaine
+         invalide…) : réessayer ne servirait à rien. Les pannes (délais,
+         connexion, 4xx) restent réessayées. */
+      const code = (e as { responseCode?: number }).responseCode;
+      if (typeof code === "number" && code >= 500 && code < 600 && code !== 535) {
+        return { ok: false, tentatives: i + 1, erreur: derniere, definitif: true };
+      }
+      if (i < ports.length - 1) await pause(i === 0 ? 2_000 : 5_000);
+    }
+  }
+  return { ok: false, tentatives: ports.length, erreur: derniere, definitif: false };
+}
+
+async function journaliser(entree: EmailJournal) {
+  try {
+    const { read, write } = await import("@/lib/db/store");
+    const j = await read<EmailJournal[]>(CLE_JOURNAL, []);
+    const i = j.findIndex((e) => e.id === entree.id);
+    if (i >= 0) j[i] = entree;
+    else j.unshift(entree);
+    await write(CLE_JOURNAL, j.slice(0, 1000));
+  } catch (e) {
+    console.error("[email] journal :", e);
+  }
+}
+
+/** Envoi par SMTP, avec reprises, journal et file d'attente. Ne lève jamais. */
 async function sendEmail(opts: { to: string; subject: string; html: string }) {
   if (!opts.to) return { ok: false, skipped: true };
-  const t = transporteur();
-  if (!t) {
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  const at = new Date().toISOString();
+  const r = await envoyerAvecReprises(opts);
+  if (r.skipped) {
     console.warn("[email] SMTP non configuré — non envoyé :", opts.subject);
     return { ok: false, skipped: true };
   }
-  try {
-    await t.sendMail({
-      from: FROM,
-      to: opts.to,
-      replyTo: REPLY_TO,
-      subject: opts.subject,
-      html: opts.html,
-    });
+  if (r.ok) {
+    await journaliser({ id, at, to: opts.to, subject: opts.subject, statut: "envoyé", tentatives: r.tentatives });
     return { ok: true };
-  } catch (e) {
-    console.error("[email]", e);
+  }
+  if (r.definitif) {
+    await journaliser({
+      id, at, to: opts.to, subject: opts.subject, statut: "échec", tentatives: r.tentatives,
+      erreur: `Adresse refusée par le serveur du destinataire : ${r.erreur}`,
+    });
     return { ok: false };
   }
+  /* Mis de côté : renvoyé par `relancerEmailsEnAttente`. */
+  try {
+    const { read, write } = await import("@/lib/db/store");
+    const file = await read<EmailEnAttente[]>(CLE_ATTENTE, []);
+    file.push({ id, premier: at, dernier: at, essais: r.tentatives, ...opts });
+    await write(CLE_ATTENTE, file.slice(-200));
+  } catch (e) {
+    console.error("[email] mise en attente impossible :", e);
+  }
+  await journaliser({
+    id, at, to: opts.to, subject: opts.subject, statut: "en attente", tentatives: r.tentatives, erreur: r.erreur,
+  });
+  return { ok: false };
+}
+
+/**
+ * Renvoie les e-mails restés en échec. Appelée à chaque visite (au plus
+ * toutes les 2 min) et depuis /admin/emails. Abandon après 48 h : l'e-mail
+ * passe « échec » au journal, à renvoyer à la main.
+ */
+export async function relancerEmailsEnAttente(force = false): Promise<number> {
+  const { read, write } = await import("@/lib/db/store");
+  if (!force) {
+    const dernier = await read<{ at?: number }>("emails_relance_at", {});
+    if (dernier.at && Date.now() - dernier.at < 120_000) return 0;
+    await write("emails_relance_at", { at: Date.now() });
+  }
+  const file = await read<EmailEnAttente[]>(CLE_ATTENTE, []);
+  if (!file.length) return 0;
+  const reste: EmailEnAttente[] = [];
+  let envoyes = 0;
+  for (const m of file) {
+    const r = await envoyerAvecReprises(m);
+    const essais = m.essais + r.tentatives;
+    if (r.ok) {
+      envoyes++;
+      await journaliser({ id: m.id, at: m.premier, to: m.to, subject: m.subject, statut: "envoyé", tentatives: essais });
+    } else if (r.definitif || Date.now() - Date.parse(m.premier) > 48 * 3600_000) {
+      await journaliser({
+        id: m.id, at: m.premier, to: m.to, subject: m.subject, statut: "échec", tentatives: essais, erreur: r.erreur,
+      });
+    } else {
+      reste.push({ ...m, essais, dernier: new Date().toISOString() });
+      await journaliser({
+        id: m.id, at: m.premier, to: m.to, subject: m.subject, statut: "en attente", tentatives: essais, erreur: r.erreur,
+      });
+    }
+  }
+  /* Relire avant d'écrire : un e-mail a pu être mis en attente pendant la boucle. */
+  const neufs = (await read<EmailEnAttente[]>(CLE_ATTENTE, [])).filter((m) => !file.some((f) => f.id === m.id));
+  await write(CLE_ATTENTE, [...reste, ...neufs]);
+  return envoyes;
+}
+
+/** Journal des envois, pour /admin/emails. */
+export async function lireJournalEmails(): Promise<EmailJournal[]> {
+  const { read } = await import("@/lib/db/store");
+  return read<EmailJournal[]>(CLE_JOURNAL, []);
 }
 
 const money = (c: number) => formatPrice(c, brand.currency, brand.locale);
@@ -480,5 +617,14 @@ export async function sendMerchantNewOrder(order: Order) {
       body: orderCard(order),
       cta: SITE ? { label: "Ouvrir le back-office", url: `${SITE}/admin/orders/${order.id}` } : undefined,
     }),
+  });
+}
+
+/** E-mail d'essai vers la boîte de la boutique (bouton de /admin/emails). */
+export async function sendTestEmail() {
+  return sendEmail({
+    to: MERCHANT,
+    subject: `Test d'envoi — ${brand.name}`,
+    html: `<p style="font-family:sans-serif">Les e-mails de ${brand.name} partent correctement (${new Date().toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}).</p>`,
   });
 }

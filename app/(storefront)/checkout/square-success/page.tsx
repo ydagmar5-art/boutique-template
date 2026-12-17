@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { clesSquare } from "@/lib/payments/square-cles";
 import { redirect } from "next/navigation";
 import { getGatewayConfig } from "@/lib/payments/gateway-store";
 import { createOrder } from "@/lib/actions/orders";
@@ -29,20 +30,18 @@ export default async function SquareSuccess({
   if (pending.done && pending.orderId) redirect(`/order/${pending.orderId}`);
 
   const cfg = await getGatewayConfig("square");
-  if (!cfg?.credentials.accessToken) {
+  const cles = clesSquare(cfg?.mode, cfg?.credentials);
+  if (!cles.accessToken) {
     return <Message title="Configuration manquante" body="Le paiement n'a pas pu être vérifié." />;
   }
 
   // Vérifie l'état de la commande côté Square.
-  const apiBase =
-    cfg.mode === "live"
-      ? "https://connect.squareup.com"
-      : "https://connect.squareupsandbox.com";
+  const apiBase = cles.api;
   let paid = !!transactionId;
   try {
     const res = await fetch(`${apiBase}/v2/orders/${orderId}`, {
       headers: {
-        Authorization: `Bearer ${cfg.credentials.accessToken}`,
+        Authorization: `Bearer ${cles.accessToken}`,
         "Square-Version": "2024-12-18",
       },
       cache: "no-store",

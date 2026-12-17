@@ -1,3 +1,4 @@
+import { clesSquare } from "@/lib/payments/square-cles";
 import type { PspMode } from "./types";
 
 /**
@@ -26,14 +27,12 @@ type Builder = (
 export const PSP_PUBLIC_CONFIG: Record<string, Builder> = {
   stripe: (v) => (v.publicKey ? { publishableKey: v.publicKey } : null),
 
-  square: (v, mode) =>
-    v.applicationId && v.locationId
-      ? {
-          applicationId: v.applicationId,
-          locationId: v.locationId,
-          sandbox: mode !== "live",
-        }
-      : null,
+  square: (v, mode) => {
+    const c = clesSquare(mode, v);
+    return c.applicationId && c.locationId
+      ? { applicationId: c.applicationId, locationId: c.locationId, sandbox: !c.live }
+      : null;
+  },
 
   fondy: (v) => (v.merchantId ? { merchantId: v.merchantId } : null),
 

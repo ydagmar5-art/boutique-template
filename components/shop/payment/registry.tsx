@@ -137,11 +137,12 @@ export const EMBEDDED_PSP: Record<string, EmbeddedPsp> = {
   },
 
   square: {
-    Fields: ({ config, onReady }) => (
+    Fields: ({ config, amount, onReady }) => (
       <SquareCard
         applicationId={String(config.applicationId)}
         locationId={String(config.locationId)}
         sandbox={config.sandbox === true}
+        amount={amount}
         onReady={(tokenise) =>
           onReady(async (ctx) => {
             // Tokenisation + 3-D Secure côté Square, puis débit côté serveur.
