@@ -27,6 +27,25 @@ function loadSdk(src: string): Promise<void> {
   });
 }
 
+const APPLE_SDK = "https://applepay.cdn-apple.com/jsapi/1.latest/apple-pay-sdk.js";
+
+function loadScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const s = document.createElement("script");
+    s.src = src;
+    s.crossOrigin = "anonymous";
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(src));
+    document.head.appendChild(s);
+  });
+}
+
+/** Safari dessine lui-même le bouton (`-apple-pay-button`). */
+function natifSafari(): boolean {
+  return typeof CSS !== "undefined" && CSS.supports("-webkit-appearance", "-apple-pay-button");
+}
+
 /** Coordonnées de l'acheteur, exigées par Square pour l'authentification forte. */
 export interface SquareBuyer {
   /** Montant en CENTIMES. */
@@ -91,6 +110,9 @@ export default function SquareCard({
   const [googleOk, setGoogleOk] = useState(false);
   const [appleOk, setAppleOk] = useState(false);
   const appleRef = useRef<any>(null);
+  /* true : bouton officiel <apple-pay-button> du SDK (hors Safari) ;
+     false : bouton natif Safari (`-apple-pay-button`). */
+  const [boutonApple, setBoutonApple] = useState(false);
 
   /* Le montant de la feuille suit le panier (lots, code promo). */
   useEffect(() => {
@@ -166,6 +188,15 @@ export default function SquareCard({
           google = null;
         }
         try {
+          /* Apple Pay HORS de Safari (Chrome, Firefox, Edge sur Mac/PC) :
+             le SDK JS d'Apple fournit `ApplePaySession` à ces navigateurs ;
+             la cliente valide alors en scannant un QR code avec son iPhone.
+             C'est ce qui fait apparaître Apple Pay dans Chrome chez Whop.
+             Sans ce script, Square ne propose Apple Pay que dans Safari. */
+          if (!("ApplePaySession" in window)) {
+            await loadScript(APPLE_SDK).catch(() => undefined);
+          }
+          if (!cancelled) setBoutonApple(!natifSafari());
           const apple = await payments.applePay(req);
           appleRef.current = apple;
           if (!cancelled) setAppleOk(true);
@@ -208,7 +239,17 @@ export default function SquareCard({
       {/* ⚠️ Toujours rendu (masqué au besoin) : Square attache son bouton
           Google Pay à CE nœud au montage, il ne doit jamais être recréé. */}
       <div className={googleOk || appleOk ? "mb-4 space-y-3" : "hidden"}>
-        {appleOk && (
+        {appleOk && boutonApple && (
+          <div
+            onClickCapture={payerAvec("applePay")}
+            className="sq-apple h-12 w-full cursor-pointer overflow-hidden rounded-full"
+          >
+            {/* eslint-disable-next-line @typescript-eslint/ban-ts-comment */}
+            {/* @ts-ignore élément personnalisé du SDK Apple */}
+            <apple-pay-button buttonstyle="black" type="plain" locale="fr-FR" />
+          </div>
+        )}
+        {appleOk && !boutonApple && (
           <div
             role="button"
             tabIndex={0}
