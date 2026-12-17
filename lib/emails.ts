@@ -52,6 +52,38 @@ const REPLY_TO = brand.contact.email;
 const MERCHANT = process.env.MERCHANT_EMAIL || brand.contact.email;
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "";
 
+/**
+ * Version TEXTE tirée du HTML.
+ *
+ * ⚠️ Le 13/12/2026 (Le Litier Occitan), Proton a REFUSÉ la confirmation de la 1re commande
+ * (« 554 5.7.1 rejected by rspamd filter ») alors qu'un e-mail texte du même
+ * expéditeur passait : un e-mail HTML seul, sans version texte, sur un domaine
+ * neuf, est jugé suspect. Le client n'a rien reçu et rien ne l'a signalé.
+ * Chaque e-mail part donc en deux versions (multipart/alternative).
+ */
+function htmlVersTexte(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<div style="display:none[^>]*>[\s\S]*?<\/div>/i, "")
+    .replace(/<a [^>]*href="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, url, txt) => {
+      const t = txt.replace(/<[^>]+>/g, "").trim();
+      return t && t !== url ? `${t} (${url})` : url;
+    })
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|h[1-6]|li|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /*
   ╔══════════════════════════════════════════════════════════════════╗
   ║  ENVOI FIABLE — un e-mail de commande ne doit JAMAIS se perdre    ║
@@ -118,7 +150,14 @@ async function envoyerAvecReprises(m: { to: string; subject: string; html: strin
     const t = creerTransport(ports[i]);
     if (!t) return { ok: false, skipped: true, tentatives: 0, erreur: "SMTP non configuré" };
     try {
-      await t.sendMail({ from: FROM, to: m.to, replyTo: REPLY_TO, subject: m.subject, html: m.html });
+      await t.sendMail({
+        from: FROM,
+        to: m.to,
+        replyTo: REPLY_TO,
+        subject: m.subject,
+        html: m.html,
+        text: htmlVersTexte(m.html),
+      });
       t.close();
       return { ok: true, tentatives: i + 1 };
     } catch (e) {
