@@ -42,7 +42,7 @@ export default async function CheckoutPage({
   /* Aperçu admin : /checkout?apercu=square (ou commas) affiche la passerelle (même désactivé,
      dans son mode, sandbox compris) à l'admin connecté SEULEMENT. Les
      clientes continuent de payer avec la passerelle active. */
-  const apercuId = apercu === "square" || apercu === "commas" ? apercu : null;
+  const apercuId = apercu === "square" || apercu === "paybyrd" || apercu === "commas" ? apercu : null;
   const apercuAdmin = !!apercuId && !!saved[apercuId] && (await getSession())?.role === "admin";
   // Passerelle active : rotation automatique si elle est en marche, sinon la
   // première activée (cf. gateway-store.ts).

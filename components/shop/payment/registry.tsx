@@ -1,7 +1,8 @@
 "use client";
 
 import { brand } from "@/config/brand.config";
-import { paySquare } from "@/lib/actions/checkout";
+import { payPaybyrd, paySquare } from "@/lib/actions/checkout";
+import PaybyrdCard from "@/components/shop/PaybyrdCard";
 import type { CheckoutDraft } from "@/lib/actions/checkout";
 import CommasCard from "@/components/shop/CommasCard";
 import type { OrderItem } from "@/lib/db/seed";
@@ -307,6 +308,30 @@ export const EMBEDDED_PSP: Record<string, EmbeddedPsp> = {
       />
     ),
   },
+  paybyrd: {
+    Fields: ({ config, onReady, onUnavailable }) => (
+      <PaybyrdCard
+        test={config.test === true}
+        onUnavailable={onUnavailable}
+        onReady={(tokeniser) =>
+          onReady(async (ctx) => {
+            const carte = await tokeniser();
+            if (carte.error || !carte.tokenId) {
+              return { error: carte.error ?? "Veuillez saisir une carte valide." };
+            }
+            const res = await payPaybyrd({ tokenId: carte.tokenId, draft: ctx.draft });
+            if (res.redirectUrl) {
+              // 3-D Secure chez la banque ; retour sur /checkout/paybyrd-retour.
+              window.location.assign(res.redirectUrl);
+              return { handled: true };
+            }
+            return res.orderId ? { orderId: res.orderId } : { error: res.error ?? "Le paiement a échoué." };
+          })
+        }
+      />
+    ),
+  },
+
   commas: {
     Fields: ({ config, items, promoCode, formValide, getDraft, onReady, onUnavailable }) => (
       <CommasCard

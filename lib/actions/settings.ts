@@ -34,7 +34,9 @@ export async function getGateways(): Promise<Record<string, GatewaySaved>> {
     const secretsSet: string[] = [];
     for (const [k, v] of Object.entries(cfg.credentials || {})) {
       if (!v) continue;
-      if (secretKeys.has(k)) secretsSet.push(k);
+      // Clés posées automatiquement (webhooks) : secrètes elles aussi, même
+      // si elles ne figurent pas dans les champs de saisie.
+      if (secretKeys.has(k) || /webhook.*key|secret|token/i.test(k)) secretsSet.push(k);
       else values[k] = v;
     }
     out[id] = { enabled: cfg.enabled, mode: cfg.mode, values, secretsSet };
@@ -96,6 +98,26 @@ export async function saveGateway(
     } catch (e) {
       console.error("[square] préparation :", e);
       return { ok: false, error: "Square ne répond pas. Réessaie dans un instant." };
+    }
+  }
+
+  // Paybyrd : clé vérifiée et webhook de rattrapage branché automatiquement.
+  if (id === "paybyrd") {
+    const { clesPaybyrd, preparerPaybyrd } = await import("@/lib/payments/paybyrd");
+    const k = clesPaybyrd(data.mode, merged);
+    if (k.apiKey) {
+      if (k.apiKey !== clesPaybyrd(data.mode, prev).apiKey) {
+        delete merged[k.webhookIdField];
+        delete merged[k.webhookKeyField];
+      }
+      try {
+        const r = await preparerPaybyrd(data.mode, merged);
+        if (r.error) return { ok: false, error: r.error };
+        Object.assign(merged, r.extra ?? {});
+      } catch (e) {
+        console.error("[paybyrd] préparation :", e);
+        return { ok: false, error: "Paybyrd ne répond pas. Réessaie dans un instant." };
+      }
     }
   }
 

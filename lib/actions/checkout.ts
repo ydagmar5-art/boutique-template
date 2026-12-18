@@ -6,6 +6,17 @@ import { brand } from "@/config/brand.config";
 import { store } from "@/config/store.config";
 import { firstEnabledGateway, getGatewayConfig } from "@/lib/payments/gateway-store";
 import {
+  appelPaybyrd,
+  cleBrouillon as clePaybyrd,
+  clesPaybyrd,
+  commandePaybyrd,
+  lireTransaction,
+  messagePaybyrd,
+  reussie,
+  type BrouillonPaybyrd,
+  type TransactionPaybyrd,
+} from "@/lib/payments/paybyrd";
+import {
   cleBrouillonCommas,
   clesCommas,
   commandeCommas,
@@ -1934,6 +1945,119 @@ export async function finaliserWhopElements(
   await write(`whop_done_${pid}`, { done: true, orderId });
   await write(cleBrouillon, { ...brouillon, done: true, orderId });
   return { orderId };
+}
+
+/**
+ * ╔══════════════════════════════════════════════════════════════════╗
+ * ║  PAYBYRD — jeton Card Collect débité ici, carte enregistrée       ║
+ * ╚══════════════════════════════════════════════════════════════════╝
+ * Voir lib/payments/paybyrd.ts pour le circuit complet.
+ */
+export async function payPaybyrd(request: {
+  tokenId: string;
+  draft: CheckoutDraft;
+}): Promise<{ orderId?: string; error?: string; redirectUrl?: string }> {
+  const cfg = await getGatewayConfig("paybyrd");
+  const apercu = !cfg?.enabled && (await getSession())?.role === "admin";
+  if (!cfg || (!cfg.enabled && !apercu)) return { error: "Le paiement est momentanément indisponible." };
+  const cles = clesPaybyrd(cfg.mode, cfg.credentials);
+  if (!cles.apiKey) return { error: "Le paiement est momentanément indisponible." };
+  const tokenId = String(request.tokenId || "").trim();
+  if (!tokenId) return { error: "Veuillez saisir une carte valide." };
+
+  const checked = await secureDraft(request.draft);
+  if (checked.error || !checked.draft) return { error: checked.error };
+  const draft: CheckoutDraft = {
+    ...checked.draft,
+    mesure: cles.live ? await mesureServeur(request.draft?.mesure) : { refus: true },
+  };
+
+  /* Référence stable pour CE jeton : idempotence + clé du brouillon. */
+  const { createHash } = await import("node:crypto");
+  const ref = createHash("sha256").update(tokenId).digest("hex").slice(0, 32);
+  const brouillon: BrouillonPaybyrd = { at: new Date().toISOString(), draft, live: cles.live };
+  await write(clePaybyrd(ref), brouillon);
+
+  const base = await origin();
+  let t: TransactionPaybyrd;
+  try {
+    const r = await appelPaybyrd<TransactionPaybyrd>(cles.apiKey, "/api/v2/payment", {
+      method: "POST",
+      idempotence: ref,
+      body: {
+        type: "Card",
+        isoAmount: draft.total,
+        currency: brand.currency,
+        orderRef: ref,
+        redirectUrl: `${base}/checkout/paybyrd-retour?ref=${ref}`,
+        // Carte enregistrée chez Paybyrd pour la refacturation.
+        acceptTokenization: true,
+        transactionMode: "initialUnescheduled",
+        card: { tokenId },
+        softDescriptor: brand.name.slice(0, 22),
+        shopper: {
+          email: draft.email || undefined,
+          firstName: draft.firstName,
+          lastName: draft.lastName,
+          phoneNumber: draft.phone,
+          billingAddress: draft.street || draft.address,
+          billingCity: draft.city,
+          billingPostalCode: draft.zip,
+          billingCountryCode: "FRA",
+          shippingAddress: draft.street || draft.address,
+          shippingCity: draft.city,
+          shippingPostalCode: draft.zip,
+          shippingCountry: "FRA",
+        },
+      },
+    });
+    t = r.data;
+    if (r.status >= 400 && !t.transactionId) {
+      console.warn("[paybyrd] refus :", r.status, JSON.stringify(t).slice(0, 300));
+      return { error: messagePaybyrd(t) };
+    }
+  } catch {
+    return {
+      error:
+        "Nous n'avons pas eu de réponse du service de paiement. Ne payez pas une seconde fois : si vous êtes débité, votre confirmation vous parviendra par e-mail.",
+    };
+  }
+
+  await write(clePaybyrd(ref), { ...brouillon, transactionId: t.transactionId });
+
+  // 3-D Secure : la cliente valide chez sa banque puis revient sur la page de retour.
+  if (t.action?.url && !reussie(t)) return { redirectUrl: t.action.url };
+  if (!reussie(t)) return { error: messagePaybyrd(t) };
+
+  // Paiement accepté sans défi : la transaction complète porte le jeton de carte.
+  const complete = (t.transactionId && (await lireTransaction(cles.apiKey, t.transactionId))) || t;
+  const res = await commandePaybyrd(ref, complete);
+  if (res.orderId) return { orderId: res.orderId };
+  return { error: "Paiement accepté : votre confirmation arrive par e-mail dans quelques instants." };
+}
+
+/** Retour du 3-D Secure : relit la transaction chez Paybyrd et crée la commande. */
+export async function finaliserPaybyrd(
+  ref: string,
+): Promise<{ orderId?: string; error?: string; pending?: true }> {
+  const r = String(ref || "").replace(/[^a-f0-9]/g, "").slice(0, 32);
+  const b = await read<BrouillonPaybyrd | null>(clePaybyrd(r), null);
+  if (!b?.draft) return { error: "Paiement introuvable." };
+  if (b.done && b.orderId) return { orderId: b.orderId };
+  if (!b.transactionId) return { error: "Le paiement n'a pas abouti." };
+  const cfg = await getGatewayConfig("paybyrd");
+  const cles = clesPaybyrd(b.live ? "live" : "test", cfg?.credentials ?? {});
+  // La transaction peut mettre quelques secondes à passer en « Success ».
+  for (let i = 0; i < 6; i++) {
+    const t = await lireTransaction(cles.apiKey, b.transactionId);
+    if (reussie(t)) return commandePaybyrd(r, t!);
+    const st = String(t?.status ?? "").toLowerCase();
+    if (st && !["created", "pending", "processing", "inprogress"].includes(st)) {
+      return { error: messagePaybyrd(t) };
+    }
+    await new Promise((ok) => setTimeout(ok, 1500));
+  }
+  return { pending: true };
 }
 
 /**

@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@fanbasis/checkout-core": "0.6.0",
+    "@paybyrd/card-collect": "3.4.1",
     "@airwallex/components-sdk": "^1.32.0",
     "@stripe/react-stripe-js": "^6.8.0",
     "@stripe/stripe-js": "^9.12.0",

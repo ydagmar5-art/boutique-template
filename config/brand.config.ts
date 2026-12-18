@@ -21,6 +21,7 @@ export type PaymentProviderId =
   | "test"
   | "stripe"
   | "square"
+  | "paybyrd"
   | "commas"
   | "fondy"
   | "zen"
@@ -247,7 +248,7 @@ export const brand: BrandConfig = {
   // ⚠️ L'ORDRE COMPTE : `firstEnabledGateway` prend la PREMIÈRE passerelle
   // activée de cette liste. Activer une passerelle mieux placée bascule les
   // ventes immédiatement, sans avertissement.
-  payments: ["test", "stripe", "mollie", "square", "commas", "fondy", "airwallex", "genome", "viva", "mypos", "whop"],
+  payments: ["test", "stripe", "mollie", "square", "paybyrd", "commas", "fondy", "airwallex", "genome", "viva", "mypos", "whop"],
 
   /**
    * Exploitant réel de la boutique, d'après le certificat d'immatriculation

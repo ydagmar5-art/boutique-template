@@ -61,6 +61,21 @@ export const PAYMENT_PROVIDERS: Record<string, PaymentProvider> = {
       ],
     },
   },
+  paybyrd: {
+    id: "paybyrd",
+    name: "Paybyrd",
+    integration: "hosted-elements",
+    pciScope: "SAQ-A",
+    description:
+      "Carte bancaire sur la page de paiement (champs sécurisés Paybyrd, 3-D Secure). Chaque carte payée est ENREGISTRÉE chez Paybyrd : elle apparaît dans Refacturation. À l'enregistrement, la clé est vérifiée et le webhook de rattrapage est branché automatiquement. Pour essayer sans toucher aux ventes : mode Test, puis /checkout?apercu=paybyrd en étant connecté à l'admin.",
+    docsUrl: "https://docs.paybyrd.com/",
+    webhookSigned: true,
+    functional: true,
+    fields: {
+      test: [{ key: "sandboxApiKey", label: "Clé API (test)", secret: true }],
+      live: [{ key: "apiKey", label: "Clé API (production)", secret: true }],
+    },
+  },
   commas: {
     id: "commas",
     name: "Commas",

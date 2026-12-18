@@ -34,6 +34,11 @@ export const PSP_PUBLIC_CONFIG: Record<string, Builder> = {
       : null;
   },
 
+  /* Paybyrd : aucune clé publique, le jeton de carte est débité côté
+     serveur. Les champs ne s'affichent que si la clé du mode est là. */
+  paybyrd: (v, mode, secretsSet) =>
+    secretsSet.includes(mode === "live" ? "apiKey" : "sandboxApiKey") ? { test: mode !== "live" } : null,
+
   commas: (v, mode, secretsSet) =>
     secretsSet.includes(mode === "live" ? "apiKey" : "sandboxApiKey") ? { test: mode !== "live" } : null,
 
