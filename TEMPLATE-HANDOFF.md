@@ -129,6 +129,13 @@ Le mode est **déduit** : config publique exploitable → `embedded`, sinon → 
 
 ⚠️ **N'inscrire au registre que des PSP dont les champs carte sont hébergés par eux** (iframe/SDK). Un PSP dont la carte transiterait par nos serveurs ferait basculer la boutique en **PCI DSS SAQ-D** (audit annuel, scans trimestriels). C'est pourquoi **Genome reste en redirection** : sa page hébergée n'est pas embarquable, son SDK sans redirection est **mobile**, et son mode Host-to-Host exige que la carte passe par le marchand.
 
+### 4.1 bis Rotation automatique des passerelles (`lib/payments/rotation.ts`)
+Répartit les encaissements sur plusieurs PSP. Réglage dans **/admin/payments**, en tête de page : ordre des passerelles (↑ ↓), **plafond en euros** pour chacune, interrupteur. Le panneau affiche la passerelle qui encaisse (barre « x € sur y € »), la suivante, et deux boutons : « Passer à la suivante maintenant », « Remettre le compteur à zéro ».
+- Le choix passe par `firstEnabledGateway` : tunnel, `startCheckout` **et** fichier Apple Pay suivent la rotation, comme une activation manuelle.
+- Le compteur avance dans `createOrder` (`compterRotation`) : seules les ventes **réelles** comptent (libellés `(test)` / `(sandbox)` ignorés) et seulement pour la passerelle en cours ; le libellé de commande est rattaché au PSP par `pspVersId` (début du `name` du fournisseur). Un nouveau PSP doit donc nommer ses commandes en commençant par son `name`.
+- Rotation en marche = les passerelles de la liste restent **activées ensemble** (`saveGateway` ne les éteint plus) ; activer à la main une passerelle hors liste **arrête** la rotation ; arrêter la rotation laisse active la seule passerelle en cours.
+- Une passerelle désactivée ou sans clés est **sautée** : la rotation ne coupe jamais les ventes. Il en faut au moins 2 avec leurs clés pour l'allumer.
+
 ### 4.2 Airwallex — les deux pièges
 - ⚠️ **Airwallex compte en unités MAJEURES** (`"amount": 100` = 100 €) alors que la boutique compte en **centimes**. `toMajorUnits()` fait la conversion : s'en écarter facturerait 100 × le prix.
 - ⚠️ `createElement` s'importe **du module** `@airwallex/components-sdk`, il n'est pas sur le retour de `init()`. On utilise le **Card Element** (pas le Drop-in, qui apporte son propre bouton alors que le tunnel n'en a qu'un).
