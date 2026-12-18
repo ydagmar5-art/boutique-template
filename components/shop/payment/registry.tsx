@@ -3,6 +3,7 @@
 import { brand } from "@/config/brand.config";
 import { paySquare } from "@/lib/actions/checkout";
 import type { CheckoutDraft } from "@/lib/actions/checkout";
+import CommasCard from "@/components/shop/CommasCard";
 import type { OrderItem } from "@/lib/db/seed";
 import SquareCard from "@/components/shop/SquareCard";
 import StripeCard from "@/components/shop/StripeCard";
@@ -306,6 +307,20 @@ export const EMBEDDED_PSP: Record<string, EmbeddedPsp> = {
       />
     ),
   },
+  commas: {
+    Fields: ({ config, items, promoCode, formValide, getDraft, onReady, onUnavailable }) => (
+      <CommasCard
+        test={config.test === true}
+        items={items}
+        promoCode={promoCode}
+        formValide={formValide === true}
+        getDraft={getDraft}
+        onUnavailable={onUnavailable}
+        onReady={(payer) => onReady((ctx) => payer(ctx.draft))}
+      />
+    ),
+  },
+
 };
 
 export const embeddedPsp = (id: string | undefined): EmbeddedPsp | undefined =>

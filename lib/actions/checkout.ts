@@ -6,6 +6,16 @@ import { brand } from "@/config/brand.config";
 import { store } from "@/config/store.config";
 import { firstEnabledGateway, getGatewayConfig } from "@/lib/payments/gateway-store";
 import {
+  cleBrouillonCommas,
+  clesCommas,
+  commandeCommas,
+  controleCommas,
+  lireTransactionCommas,
+  produitCommas,
+  secretCommas,
+  type BrouillonCommas,
+} from "@/lib/payments/commas";
+import {
   fondyCheckoutUrl,
   fondyCreds,
   fondyOrderStatus,
@@ -1924,4 +1934,127 @@ export async function finaliserWhopElements(
   await write(`whop_done_${pid}`, { done: true, orderId });
   await write(cleBrouillon, { ...brouillon, done: true, orderId });
   return { orderId };
+}
+
+/**
+ * ╔══════════════════════════════════════════════════════════════════╗
+ * ║  COMMAS — formulaire intégré, un produit Commas par prix          ║
+ * ╚══════════════════════════════════════════════════════════════════╝
+ * Voir lib/payments/commas.ts pour le circuit complet.
+ */
+async function configCommasActive() {
+  const cfg = await getGatewayConfig("commas");
+  const apercu = !!cfg && !cfg.enabled && (await getSession())?.role === "admin";
+  if (!cfg || (!cfg.enabled && !apercu)) return null;
+  const k = clesCommas(cfg.mode, cfg.credentials);
+  return k.apiKey ? k : null;
+}
+
+const refCommas = (ref: unknown) => String(ref ?? "").replace(/[^a-f0-9]/g, "").slice(0, 32);
+
+/** Ouvre le formulaire Commas au prix EXACT du panier (recalculé ici). */
+export async function ouvrirCommas(input: {
+  items: OrderItem[];
+  promoCode?: string;
+  email?: string;
+  /** Référence déjà ouverte sur cette page : réutilisée, pas de nouveau brouillon. */
+  ref?: string;
+}): Promise<{
+  creatorId?: string;
+  productId?: string;
+  secret?: string;
+  environment?: "sandbox" | "production";
+  ref?: string;
+  error?: string;
+}> {
+  const k = await configCommasActive();
+  if (!k) return { error: "Le paiement est momentanément indisponible." };
+  const { cart, error } = await validateCart(input.items, input.promoCode, input.email);
+  if (error || !cart) return { error: error ?? "Panier invalide." };
+  try {
+    const p = await produitCommas(k, cart.total);
+    const secret = await secretCommas(k, p.id);
+    const { randomBytes } = await import("node:crypto");
+    const ancien = input.ref ? refCommas(input.ref) : "";
+    const prec = ancien ? await read<BrouillonCommas | null>(cleBrouillonCommas(ancien), null) : null;
+    const ref = prec && !prec.done && prec.live === k.live ? ancien : randomBytes(16).toString("hex");
+    const b: BrouillonCommas = { at: prec && ref === ancien ? prec.at : new Date().toISOString(), live: k.live, produitId: p.id };
+    await write(cleBrouillonCommas(ref), b);
+    return { creatorId: p.handle, productId: p.id, secret, environment: k.environment, ref };
+  } catch (e) {
+    console.error("[commas] ouverture :", e);
+    return { error: "Le paiement par carte n'a pas pu se charger. Réessayez dans un instant." };
+  }
+}
+
+/** Juste avant « Payer » : met le brouillon complet à l'abri sous la référence. */
+export async function reserverCommas(input: {
+  ref: string;
+  draft: CheckoutDraft;
+}): Promise<{ ok?: true; error?: string }> {
+  const k = await configCommasActive();
+  if (!k) return { error: "Le paiement est momentanément indisponible." };
+  const ref = refCommas(input.ref);
+  const b = await read<BrouillonCommas | null>(cleBrouillonCommas(ref), null);
+  if (!b || b.live !== k.live) return { error: "Session de paiement expirée. Rechargez la page." };
+  if (b.done) return { error: "Ce paiement est déjà enregistré." };
+  const checked = await secureDraft(input.draft);
+  if (checked.error || !checked.draft) return { error: checked.error };
+  // Le formulaire affiché débite le prix de SON produit : le panier ne doit pas avoir changé.
+  const p = await produitCommas(k, checked.draft.total).catch(() => null);
+  if (!p || p.id !== b.produitId) return { error: "Le montant de votre panier a changé. Rechargez la page avant de payer." };
+  const draft: CheckoutDraft = {
+    ...checked.draft,
+    mesure: k.live ? await mesureServeur(input.draft?.mesure) : { refus: true },
+  };
+  await write(cleBrouillonCommas(ref), { ...b, draft });
+  return { ok: true };
+}
+
+/**
+ * `checkout:success` du navigateur : relit la transaction chez Commas avant
+ * de créer la commande. Si elle n'est pas encore lisible, le webhook signé
+ * prend le relais et la page d'attente interroge `etatCommas`.
+ */
+export async function confirmerCommas(input: {
+  ref: string;
+  transactionId: string;
+}): Promise<{ orderId?: string; error?: string; pending?: true }> {
+  const ref = refCommas(input.ref);
+  const b = await read<BrouillonCommas | null>(cleBrouillonCommas(ref), null);
+  if (!b?.draft) return { error: "Paiement introuvable." };
+  if (b.done && b.orderId) return { orderId: b.orderId };
+  const cfg = await getGatewayConfig("commas");
+  const k = clesCommas(b.live ? "live" : "test", cfg?.credentials ?? {});
+  const tid = String(input.transactionId ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  if (!k.apiKey || !tid) return { pending: true };
+  for (let i = 0; i < 3; i++) {
+    const t = await lireTransactionCommas(k, tid).catch(() => null);
+    if (t) {
+      const probleme = controleCommas(b, {
+        produitId: t.product?.id ?? t.service?.id,
+        montant: typeof t.amount === "number" ? t.amount : undefined,
+        date: t.transaction_date,
+      });
+      if (probleme) {
+        console.error("[commas] transaction refusée :", tid, probleme);
+        return { error: "Le paiement ne correspond pas à cette commande. Contactez-nous avant de repayer." };
+      }
+      try {
+        return await commandeCommas(ref, tid);
+      } catch (e) {
+        console.error("[commas] commande :", e);
+        return { error: "Le paiement ne correspond pas à cette commande. Contactez-nous avant de repayer." };
+      }
+    }
+    await new Promise((ok) => setTimeout(ok, 1500));
+  }
+  return { pending: true };
+}
+
+/** Page d'attente : la commande a-t-elle été créée (navigateur ou webhook) ? */
+export async function etatCommas(ref: string): Promise<{ orderId?: string; pending?: true; error?: string }> {
+  const b = await read<BrouillonCommas | null>(cleBrouillonCommas(refCommas(ref)), null);
+  if (!b?.draft) return { error: "Paiement introuvable." };
+  return b.done && b.orderId ? { orderId: b.orderId } : { pending: true };
 }

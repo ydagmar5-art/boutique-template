@@ -99,6 +99,26 @@ export async function saveGateway(
     }
   }
 
+  // Commas : clé vérifiée et webhook signé branché automatiquement.
+  if (id === "commas") {
+    const { clesCommas, preparerCommas } = await import("@/lib/payments/commas");
+    const k = clesCommas(data.mode, merged);
+    if (k.apiKey) {
+      if (k.apiKey !== clesCommas(data.mode, prev).apiKey) {
+        delete merged[k.webhookIdField];
+        delete merged[k.webhookSecretField];
+      }
+      try {
+        const r = await preparerCommas(data.mode, merged);
+        if (r.error) return { ok: false, error: r.error };
+        Object.assign(merged, r.extra ?? {});
+      } catch (e) {
+        console.error("[commas] préparation :", e);
+        return { ok: false, error: "Commas ne répond pas. Réessaie dans un instant." };
+      }
+    }
+  }
+
   store[id] = { enabled: data.enabled, mode: data.mode, credentials: merged };
 
   // ── Une seule passerelle active à la fois ──

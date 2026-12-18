@@ -34,6 +34,9 @@ export const PSP_PUBLIC_CONFIG: Record<string, Builder> = {
       : null;
   },
 
+  commas: (v, mode, secretsSet) =>
+    secretsSet.includes(mode === "live" ? "apiKey" : "sandboxApiKey") ? { test: mode !== "live" } : null,
+
   fondy: (v) => (v.merchantId ? { merchantId: v.merchantId } : null),
 
   /*

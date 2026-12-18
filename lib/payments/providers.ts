@@ -61,6 +61,21 @@ export const PAYMENT_PROVIDERS: Record<string, PaymentProvider> = {
       ],
     },
   },
+  commas: {
+    id: "commas",
+    name: "Commas",
+    integration: "hosted-elements",
+    pciScope: "SAQ-A",
+    description:
+      "Carte bancaire et portefeuilles sur la page de paiement (formulaire sécurisé Commas, ex-FanBasis). Commas ne prend pas de montant libre : le site crée UN produit Commas par prix de panier (« <Boutique> — commande 39,90 € »), une seule fois, puis le réutilise. Commas est vendeur officiel : le relevé de la cliente affiche COMMAS.COM. À l'enregistrement, la clé est vérifiée et le webhook de rattrapage est branché automatiquement. Pour essayer sans toucher aux ventes : mode Sandbox, puis /checkout?apercu=commas en étant connecté à l'admin.",
+    docsUrl: "https://commasdocs.com/",
+    webhookSigned: true,
+    functional: true,
+    fields: {
+      test: [{ key: "sandboxApiKey", label: "Clé API (sandbox)", secret: true }],
+      live: [{ key: "apiKey", label: "Clé API (production)", secret: true }],
+    },
+  },
   fondy: {
     id: "fondy",
     name: "Fondy",

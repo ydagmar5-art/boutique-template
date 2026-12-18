@@ -39,12 +39,14 @@ export default async function CheckoutPage({
      trafic, au plus une fois toutes les 5 minutes (cf. reconciliation.ts). */
   await reconcilierWhopSiNecessaire();
   const saved = await getGateways();
-  /* Aperçu admin : /checkout?apercu=square affiche Square (même désactivé,
+  /* Aperçu admin : /checkout?apercu=square (ou commas) affiche la passerelle (même désactivé,
      dans son mode, sandbox compris) à l'admin connecté SEULEMENT. Les
      clientes continuent de payer avec la passerelle active. */
-  const apercuAdmin =
-    apercu === "square" && saved.square && (await getSession())?.role === "admin";
-  const activeId = apercuAdmin ? "square" : (await firstEnabledGateway(brand.payments))?.id; // rotation automatique incluse
+  const apercuId = apercu === "square" || apercu === "commas" ? apercu : null;
+  const apercuAdmin = !!apercuId && !!saved[apercuId] && (await getSession())?.role === "admin";
+  // Passerelle active : rotation automatique si elle est en marche, sinon la
+  // première activée (cf. gateway-store.ts).
+  const activeId = apercuAdmin ? apercuId! : (await firstEnabledGateway(brand.payments))?.id;
 
   let active: ActivePayment | null = null;
   if (activeId) {
@@ -72,7 +74,7 @@ export default async function CheckoutPage({
     <>
       {apercuAdmin && (
         <p className="bg-black px-4 py-2 text-center text-sm text-white">
-          Aperçu admin : paiement Square en mode {saved.square?.mode === "live" ? "PRODUCTION (débit réel)" : "sandbox (aucun débit)"} — visible par toi seul.
+          Aperçu admin : paiement {PAYMENT_PROVIDERS[apercuId!]?.name} en mode {saved[apercuId!]?.mode === "live" ? "PRODUCTION (débit réel)" : "sandbox (aucun débit)"} — visible par toi seul.
         </p>
       )}
       <CheckoutClient payment={active} initialError={error ?? ""} />

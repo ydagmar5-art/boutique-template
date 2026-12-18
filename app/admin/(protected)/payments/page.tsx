@@ -8,7 +8,11 @@ import { etatRotation } from "@/lib/actions/rotation";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPayments() {
-  const providers = brand.payments.map((id) => PAYMENT_PROVIDERS[id]).filter(Boolean);
+  // Seules les passerelles opérationnelles sont proposées : celles dont
+  // l'intégration n'est pas finie (`functional` absent) restent masquées.
+  const providers = brand.payments
+    .map((id) => PAYMENT_PROVIDERS[id])
+    .filter((p) => p && p.functional);
   const saved = await getGateways();
   const rotation = await etatRotation();
 
