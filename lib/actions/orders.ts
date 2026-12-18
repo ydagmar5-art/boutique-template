@@ -135,6 +135,12 @@ export async function createOrder(input: NewOrderInput): Promise<{ id: string }>
   orders.unshift(order);
   await write(ORDERS, orders);
 
+  // Rotation des passerelles : la vente compte pour le plafond de son PSP.
+  {
+    const { compterRotation } = await import("@/lib/payments/rotation");
+    await compterRotation(input.psp, input.total);
+  }
+
   // Le quota des offres se consomme ICI, une seule fois par commande : cette
   // fonction est déjà protégée par le verrou `createOrderOnce` côté PSP, alors
   // qu'un décompte à l'affichage du panier serait épuisé par de simples

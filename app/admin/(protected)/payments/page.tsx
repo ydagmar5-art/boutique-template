@@ -2,12 +2,15 @@ import { brand } from "@/config/brand.config";
 import { PAYMENT_PROVIDERS } from "@/lib/payments/providers";
 import { getGateways } from "@/lib/actions/settings";
 import PaymentGatewayCard from "@/components/admin/PaymentGatewayCard";
+import RotationPanel from "@/components/admin/RotationPanel";
+import { etatRotation } from "@/lib/actions/rotation";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminPayments() {
   const providers = brand.payments.map((id) => PAYMENT_PROVIDERS[id]).filter(Boolean);
   const saved = await getGateways();
+  const rotation = await etatRotation();
 
   return (
     <div>
@@ -31,6 +34,8 @@ export default async function AdminPayments() {
           </div>
         </div>
       </div>
+
+      {rotation && <RotationPanel etat={rotation} />}
 
       <div className="space-y-4">
         {providers.map((p) => (

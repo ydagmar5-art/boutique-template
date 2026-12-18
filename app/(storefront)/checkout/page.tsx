@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth/session";
 import { PAYMENT_PROVIDERS } from "@/lib/payments/providers";
 import { publicConfigFor } from "@/lib/payments/public-config";
 import { getGateways } from "@/lib/actions/settings";
+import { firstEnabledGateway } from "@/lib/payments/gateway-store";
 import { reconcilierWhopSiNecessaire } from "@/lib/payments/reconciliation";
 import CheckoutClient, { type ActivePayment } from "@/components/shop/CheckoutClient";
 
@@ -43,7 +44,7 @@ export default async function CheckoutPage({
      clientes continuent de payer avec la passerelle active. */
   const apercuAdmin =
     apercu === "square" && saved.square && (await getSession())?.role === "admin";
-  const activeId = apercuAdmin ? "square" : brand.payments.find((id) => saved[id]?.enabled);
+  const activeId = apercuAdmin ? "square" : (await firstEnabledGateway(brand.payments))?.id; // rotation automatique incluse
 
   let active: ActivePayment | null = null;
   if (activeId) {

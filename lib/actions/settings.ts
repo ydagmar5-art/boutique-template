@@ -105,10 +105,20 @@ export async function saveGateway(
   // La boutique encaisse avec UN processeur ; en activer plusieurs n'apporte
   // rien et crée un piège (c'est le premier de la liste qui l'emporte, pas le
   // dernier activé). Activer une passerelle éteint donc les autres.
-  if (data.enabled) {
+  // Sauf quand la rotation automatique tourne : ses passerelles doivent
+  // rester activées ensemble pour prendre le relais (cf. rotation.ts).
+  const { lireRotation } = await import("@/lib/payments/rotation");
+  const rot = await lireRotation();
+  if (data.enabled && !(rot.actif && rot.ordre.some((e) => e.id === id))) {
     for (const other of Object.keys(store)) {
       if (other !== id) store[other] = { ...store[other], enabled: false };
     }
+  }
+
+  // Une passerelle hors rotation activée à la main coupe la rotation : sinon
+  // la boutique n'encaisserait pas avec celle que l'on vient d'activer.
+  if (data.enabled && rot.actif && !rot.ordre.some((e) => e.id === id)) {
+    await write("rotation", { ...rot, actif: false });
   }
 
   await write(KEY, store);
